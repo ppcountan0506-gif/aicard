@@ -1,0 +1,1427 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>智慧 AI 名片辨識同步系統</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- SheetJS for Excel export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght=300;400;500;700&display=swap');
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- 應用程式導覽列 -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="bg-teal-500 p-2 rounded-lg text-slate-900">
+          <i data-lucide="contact-2" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-wider">CardFlow AI</h1>
+          <p class="text-xs text-teal-300">智慧名片辨識與 Excel 同步</p>
+        </div>
+      </div>
+      
+      <!-- 狀態顯示與設定 -->
+      <div class="flex items-center space-x-3 text-sm">
+        <div id="cloudStatus" class="flex items-center bg-slate-800 px-3 py-1.5 rounded-full text-slate-300">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-400 mr-2 animate-pulse" id="statusDot"></span>
+          <span id="statusText">正在連接雲端...</span>
+        </div>
+        <button id="btnSettings" class="p-2 hover:bg-slate-800 rounded-full transition text-slate-300 hover:text-white" title="系統設定">
+          <i data-lucide="settings" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="flex-grow max-w-6xl w-full mx-auto px-4 py-6">
+    
+    <!-- 頂部功能區 (統計與主要按鈕) -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+      
+      <!-- 統計卡片 -->
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex items-center space-x-4">
+        <div class="p-3 bg-teal-50 text-teal-600 rounded-xl">
+          <i data-lucide="database" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <p class="text-sm text-slate-500">已同步名片總數</p>
+          <p class="text-2xl font-bold text-slate-800" id="statTotal">0 張</p>
+        </div>
+      </div>
+
+      <!-- 快速上傳 / 拍照區 -->
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex items-center justify-between col-span-1 md:col-span-2 gap-4">
+        <div class="flex-grow">
+          <h2 class="font-bold text-slate-800">準備新增名片？</h2>
+          <p class="text-sm text-slate-500">手機拍照或上傳名片，AI 將自動為您建檔並即時同步。</p>
+        </div>
+        <div class="flex space-x-2 shrink-0">
+          <!-- 呼叫手機相機 / 檔案選擇 -->
+          <button id="btnTriggerCamera" class="bg-teal-600 hover:bg-teal-700 text-white font-semibold px-4 py-2.5 rounded-xl transition flex items-center space-x-2 shadow-sm shadow-teal-100">
+            <i data-lucide="camera" class="w-5 h-5"></i>
+            <span>拍照 / 掃描</span>
+          </button>
+          <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden">
+          
+          <button id="btnExportExcel" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-4 py-2.5 rounded-xl transition flex items-center space-x-2">
+            <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+            <span class="hidden sm:inline">匯出 Excel</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 搜尋與篩選列 -->
+    <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-100 mb-6 flex flex-col sm:flex-row gap-3 items-center justify-between">
+      <div class="relative w-full sm:w-80">
+        <i data-lucide="search" class="w-5 h-5 absolute left-3 top-2.5 text-slate-400"></i>
+        <input type="text" id="searchInput" placeholder="搜尋姓名、公司或職稱..." class="w-full pl-10 pr-4 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent text-sm">
+      </div>
+      <div class="text-xs text-slate-400 self-end sm:self-center">
+        提示：名片資料採即時多裝置同步，您用手機拍照，此頁面將立即自動更新。
+      </div>
+    </div>
+
+    <!-- 名片清單表格區 -->
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+      <!-- 桌機版表格 -->
+      <div class="hidden md:block overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-100 text-slate-500 text-sm font-semibold">
+              <th class="p-4">姓名 / 職稱</th>
+              <th class="p-4">公司名稱</th>
+              <th class="p-4">聯絡電話</th>
+              <th class="p-4">電子郵件 / 網址</th>
+              <th class="p-4">通訊地址</th>
+              <th class="p-4">備註</th>
+              <th class="p-4 text-center">操作</th>
+            </tr>
+          </thead>
+          <tbody id="cardTableBody" class="divide-y divide-slate-100 text-sm">
+            <!-- 動態插入 -->
+            <tr>
+              <td colspan="7" class="p-8 text-center text-slate-400">
+                <div class="flex flex-col items-center justify-center space-y-2">
+                  <i data-lucide="loader-2" class="w-8 h-8 animate-spin text-teal-500"></i>
+                  <p>正在載入名片庫...</p>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 行動版卡片清單 -->
+      <div class="block md:hidden p-4 space-y-4" id="cardMobileContainer">
+        <!-- 動態插入 -->
+        <div class="text-center text-slate-400 py-8">正在載入名片庫...</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 頁尾 -->
+  <footer class="bg-slate-100 border-t border-slate-200 py-6 text-center text-xs text-slate-500">
+    <div class="max-w-6xl mx-auto px-4">
+      <p>© 2026 CardFlow AI. 基於 Gemini 多模態智慧辨識技術。</p>
+      <p class="mt-1">此應用程式會自動將拍照的名片轉換為結構化資料，並提供 Excel 匯出與即時雲端同步。</p>
+    </div>
+  </footer>
+
+  <!-- 浮動拍照按鈕 (手機版專用) -->
+  <button id="btnFloatingCamera" class="md:hidden fixed bottom-6 right-6 bg-teal-600 hover:bg-teal-700 text-white p-4 rounded-full shadow-lg z-30 flex items-center justify-center transition hover:scale-105 active:scale-95">
+    <i data-lucide="camera" class="w-6 h-6"></i>
+  </button>
+
+  <!-- 彈出視窗 1：名片預覽與 AI 辨識編輯模態視窗 -->
+  <div id="modalOCR" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
+      
+      <!-- 標頭 -->
+      <div class="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="scan-line" class="text-teal-600 w-5 h-5"></i>
+          <h3 class="font-bold text-slate-800">名片 AI 智慧辨識</h3>
+        </div>
+        <button id="btnCloseOCR" class="p-1.5 hover:bg-slate-200 rounded-full text-slate-400 hover:text-slate-600 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- 內容區 (可滾動) -->
+      <div class="p-6 overflow-y-auto flex-grow grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        <!-- 左側：圖片預覽與辨識狀態 -->
+        <div class="flex flex-col space-y-4">
+          <div class="bg-slate-100 rounded-xl overflow-hidden aspect-[1.58/1] flex items-center justify-center relative border border-slate-200 shadow-inner">
+            <img id="imgPreview" src="" alt="名片預覽" class="w-full h-full object-contain hidden">
+            <div id="imgPlaceholder" class="text-center p-4 text-slate-400 flex flex-col items-center">
+              <i data-lucide="image" class="w-12 h-12 mb-2 text-slate-300"></i>
+              <p class="text-sm">尚未讀取名片影像</p>
+            </div>
+          </div>
+          
+          <!-- AI 辨識進度指示器 -->
+          <div id="ocrLoader" class="bg-teal-50 border border-teal-100 p-4 rounded-xl hidden">
+            <div class="flex items-center space-x-3 mb-2">
+              <i data-lucide="loader" class="w-5 h-5 text-teal-600 animate-spin"></i>
+              <span class="font-semibold text-teal-800 text-sm" id="loaderTitle">正在壓縮相片...</span>
+            </div>
+            <div class="w-full bg-teal-200 rounded-full h-1.5">
+              <div class="bg-teal-600 h-1.5 rounded-full transition-all duration-300" id="loaderBar" style="width: 10%"></div>
+            </div>
+            <p class="text-xs text-teal-600 mt-2" id="loaderDesc">圖片正在壓縮，以優化傳輸速度...</p>
+          </div>
+        </div>
+
+        <!-- 右側：辨識結果編輯表單 -->
+        <div class="space-y-4">
+          <h4 class="font-semibold text-sm text-slate-500 border-b pb-2">聯絡人資料確認</h4>
+          
+          <!-- 表單欄位 -->
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">姓名 *</label>
+              <input type="text" id="formName" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm" placeholder="林大德">
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">職稱</label>
+                <input type="text" id="formTitle" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm" placeholder="行銷經理">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">公司名稱</label>
+                <input type="text" id="formCompany" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm" placeholder="富貴企業股份有限公司">
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">聯絡電話</label>
+              <input type="text" id="formPhone" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm" placeholder="0912-345-678">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">電子郵件</label>
+              <input type="email" id="formEmail" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm" placeholder="service@example.com">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">公司網址</label>
+              <input type="text" id="formWebsite" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm" placeholder="www.example.com">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">通訊地址</label>
+              <input type="text" id="formAddress" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm" placeholder="台北市信義區信義路五段7號">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-500 mb-1">備註 / 統一編號</label>
+              <textarea id="formNotes" rows="2" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm" placeholder="例：統編 12345678、於論壇認識"></textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部按鈕 -->
+      <div class="p-4 border-t border-slate-100 flex justify-between bg-slate-50">
+        <button id="btnCancelOCR" class="px-4 py-2 border border-slate-200 rounded-xl hover:bg-slate-100 text-slate-600 transition text-sm font-semibold">
+          取消
+        </button>
+        <button id="btnSaveCard" class="bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 rounded-xl transition text-sm font-semibold flex items-center space-x-2">
+          <i data-lucide="check" class="w-4 h-4"></i>
+          <span>確認並儲存同步</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈出視窗 2：系統設定 (包含 API 密鑰管理) -->
+  <div id="modalSettings" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
+      
+      <div class="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="settings" class="text-slate-600 w-5 h-5"></i>
+          <h3 class="font-bold text-slate-800">CardFlow 設定</h3>
+        </div>
+        <button id="btnCloseSettings" class="p-1.5 hover:bg-slate-200 rounded-full text-slate-400 hover:text-slate-600 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">Gemini API 密鑰 (API Key)</label>
+          <input type="password" id="inputApiKey" placeholder="請輸入您的 Gemini API Key..." class="w-full px-3 py-2 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm">
+          <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">
+            系統預設會嘗試使用環境提供的 API Key。若無法使用，您可以在此貼上您的個人 Gemini API 金鑰（將安全地儲存於本地瀏覽器中）。
+          </p>
+        </div>
+
+        <div class="pt-4 border-t border-slate-100">
+          <h4 class="text-sm font-semibold text-slate-700 mb-2">雲端同步協定</h4>
+          <div class="bg-slate-50 p-3 rounded-lg text-xs text-slate-500 space-y-1">
+            <p><strong>App ID:</strong> <span id="valAppId">...</span></p>
+            <p><strong>同步狀態:</strong> 使用 Firestore 安全規則，多裝置只需打開此網頁，即可實現名片清單在手機與電腦間的即時、雙向同步。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-4 border-t border-slate-100 flex justify-end bg-slate-50 space-x-2">
+        <button id="btnSaveSettings" class="bg-teal-600 hover:bg-teal-700 text-white px-5 py-2 rounded-xl transition text-sm font-semibold">
+          儲存設定
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增的彈出視窗 3：✨ AI 智慧商務秘書 模態視窗 -->
+  <div id="modalAIAssistant" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
+      
+      <!-- 標頭 -->
+      <div class="p-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-teal-500 to-indigo-600 text-white">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="sparkles" class="w-5 h-5 text-amber-300"></i>
+          <h3 class="font-bold">✨ AI 智慧商務秘書</h3>
+        </div>
+        <button id="btnCloseAIAssistant" class="p-1.5 hover:bg-white/20 rounded-full text-white/80 hover:text-white transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- 內容區 -->
+      <div class="p-6 overflow-y-auto flex-grow grid grid-cols-1 md:grid-cols-5 gap-6">
+        <!-- 左側面板：條件配置 (佔 2 欄) -->
+        <div class="md:col-span-2 space-y-4 border-r border-slate-100 pr-0 md:pr-4">
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
+            <h4 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">聯絡人摘要</h4>
+            <p id="aiSummaryName" class="text-base font-bold text-slate-800">林大德</p>
+            <p id="aiSummaryJob" class="text-xs text-slate-500">行銷經理 | 富貴企業股份有限公司</p>
+          </div>
+
+          <!-- 功能配置表單 -->
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 mb-1">聯繫目的</label>
+              <select id="aiSelectPurpose" class="w-full px-3 py-2 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm bg-white">
+                <option value="商務合作洽談">商務合作洽談</option>
+                <option value="初次拜訪與認識">初次拜訪與認識</option>
+                <option value="產品 / 服務推廣">產品 / 服務推廣</option>
+                <option value="年節或問候致意">年節或問候致意</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 mb-1">書信口吻</label>
+              <select id="aiSelectTone" class="w-full px-3 py-2 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-sm bg-white">
+                <option value="專業正式、謙恭得體">專業正式、謙恭得體</option>
+                <option value="熱情友好、拉近距離">熱情友好、拉近距離</option>
+                <option value="精簡扼要、講求效率">精簡扼要、講求效率</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 mb-1">自訂互動備忘 (AI 會納入考量)</label>
+              <textarea id="aiTextContext" rows="3" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 focus:ring-2 focus:ring-teal-500 focus:outline-none text-xs" placeholder="例如：昨天在資訊展認識的，有聊到想導入 CRM 系統..."></textarea>
+            </div>
+
+            <button id="btnGenerateAI" class="w-full bg-gradient-to-r from-teal-600 to-indigo-600 hover:from-teal-700 hover:to-indigo-700 text-white font-bold py-2.5 px-4 rounded-xl transition flex items-center justify-center space-x-2 shadow-md">
+              <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i>
+              <span>✨ 智慧分析與生成草稿</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 右側面板：結果輸出 (佔 3 欄) -->
+        <div class="md:col-span-3 flex flex-col h-full min-h-[350px]">
+          <!-- 分頁頁籤 -->
+          <div class="flex border-b border-slate-100 mb-4 text-sm font-semibold text-slate-500">
+            <button id="tabBtnEmail" class="pb-2 px-4 border-b-2 border-teal-600 text-teal-600 focus:outline-none flex items-center space-x-1.5">
+              <i data-lucide="mail" class="w-4 h-4"></i>
+              <span>開發信草稿</span>
+            </button>
+            <button id="tabBtnInsights" class="pb-2 px-4 border-b-2 border-transparent hover:text-slate-800 focus:outline-none flex items-center space-x-1.5">
+              <i data-lucide="lightbulb" class="w-4 h-4"></i>
+              <span>商情破冰包</span>
+            </button>
+          </div>
+
+          <!-- 分頁內容 1: 郵件草稿 -->
+          <div id="tabContentEmail" class="flex-grow flex flex-col space-y-3">
+            <div class="relative bg-slate-50 rounded-xl p-4 border border-slate-200 flex-grow flex flex-col">
+              <div id="aiEmailSubject" class="text-sm font-bold text-slate-700 mb-2 border-b border-slate-200 pb-2">
+                主旨：(等待生成)
+              </div>
+              <textarea id="aiEmailBody" class="w-full bg-transparent border-none text-slate-600 text-sm focus:outline-none resize-none flex-grow" rows="10" readonly placeholder="點擊左方按鈕，讓 AI 為您量身訂製追蹤開發信件..."></textarea>
+              
+              <!-- 複製按鈕 -->
+              <button id="btnCopyEmail" class="absolute bottom-3 right-3 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 hover:border-slate-300 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1 transition shadow-sm">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                <span>複製郵件</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 分頁內容 2: 商情破冰包 -->
+          <div id="tabContentInsights" class="flex-grow space-y-4 hidden">
+            <div class="bg-teal-50/50 rounded-xl p-4 border border-teal-100">
+              <h5 class="text-xs font-bold text-teal-800 flex items-center space-x-1 mb-2">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span>破冰話題建議</span>
+              </h5>
+              <ul id="aiListIcebreakers" class="text-sm text-slate-600 space-y-2 list-disc pl-4">
+                <li class="text-slate-400 list-none pl-0">等待生成中...</li>
+              </ul>
+            </div>
+
+            <div class="bg-indigo-50/50 rounded-xl p-4 border border-indigo-100">
+              <h5 class="text-xs font-bold text-indigo-800 flex items-center space-x-1 mb-2">
+                <i data-lucide="target" class="w-3.5 h-3.5"></i>
+                <span>商業合作切入點</span>
+              </h5>
+              <p id="aiTextCollab" class="text-sm text-slate-600 leading-relaxed">
+                等待生成中...
+              </p>
+            </div>
+          </div>
+
+          <!-- 生成中的 Loader -->
+          <div id="aiLoader" class="hidden flex-grow flex flex-col items-center justify-center space-y-3">
+            <div class="flex items-center space-x-2">
+              <span class="inline-block w-2.5 h-2.5 bg-teal-500 rounded-full animate-bounce" style="animation-delay: 0.1s"></span>
+              <span class="inline-block w-2.5 h-2.5 bg-teal-600 rounded-full animate-bounce" style="animation-delay: 0.2s"></span>
+              <span class="inline-block w-2.5 h-2.5 bg-indigo-600 rounded-full animate-bounce" style="animation-delay: 0.3s"></span>
+            </div>
+            <p class="text-xs text-slate-500">Gemini 正在調閱商務知識、撰寫最得體的拜訪信件...</p>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 客製化吐司通知提示 (取代 Browser Alert) -->
+  <div id="toastContainer" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col space-y-2 pointer-events-none"></div>
+
+  <!-- ==================== Firebase & 應用程式邏輯 ==================== -->
+  <script type="module">
+    // 匯入 Firebase SDK (根據標準規範，在瀏覽器中使用 CDN 模組匯入)
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, collection, addDoc, updateDoc, deleteDoc, onSnapshot, query, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // 1. 初始化全域變數與 Firebase 設定
+    const apiKeyPlaceholder = ""; // 環境變數將在運行時自動替換，或由使用者手動設定
+    
+    // 讀取環境設定
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'business-card-ocr-sync';
+    document.getElementById('valAppId').textContent = appId;
+
+    let db, auth;
+    let currentUser = null;
+    let businessCards = [];
+    let currentImageBase64 = null;
+    let editingCardId = null; // 若為 null 則代表新增，反之為修改
+    let selectedAICard = null; // 當前被點選要進行 AI 分析的名片
+    
+    // 初始化 Firebase Services
+    try {
+      if (typeof __firebase_config !== 'undefined') {
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+        setupAuth();
+      } else {
+        showToast("未偵測到 Firebase 設定。應用程式將採用純本機運行模式。", "warning");
+        updateCloudStatus("離線模式 (本機儲存)", "bg-slate-500");
+        loadLocalCards();
+      }
+    } catch (e) {
+      console.error("Firebase 初始化失敗:", e);
+      showToast("雲端初始化失敗，切換至本機模式", "error");
+      updateCloudStatus("連線錯誤", "bg-rose-500");
+      loadLocalCards();
+    }
+
+    // 2. 身份驗證與初始化 (依照 RULE 3)
+    async function setupAuth() {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (e) {
+        console.error("驗證登入失敗，嘗試匿名登入...", e);
+        try {
+          await signInAnonymously(auth);
+        } catch (err) {
+          showToast("雲端驗證失敗，採用唯讀或離線模式。", "error");
+        }
+      }
+
+      // 監聽驗證狀態，一旦完成即載入 Firestore 資料
+      onAuthStateChanged(auth, (user) => {
+        currentUser = user;
+        if (user) {
+          updateCloudStatus("雲端已同步", "bg-emerald-500");
+          subscribeToCards();
+        } else {
+          updateCloudStatus("未登入 (本機備份)", "bg-amber-500");
+          loadLocalCards();
+        }
+      });
+    }
+
+    // 更新雲端同步狀態 UI
+    function updateCloudStatus(text, bgClass) {
+      const dot = document.getElementById('statusDot');
+      const label = document.getElementById('statusText');
+      
+      dot.className = `inline-block w-2.5 h-2.5 rounded-full mr-2 ${bgClass}`;
+      if (bgClass.includes('emerald') || bgClass.includes('blue')) {
+        dot.classList.add('animate-none');
+      } else {
+        dot.classList.add('animate-pulse');
+      }
+      label.textContent = text;
+    }
+
+    // 3. 雲端資料同步 (遵循 RULE 1 與 RULE 2)
+    function subscribeToCards() {
+      if (!currentUser || !db) return;
+      
+      // 使用規定路徑: /artifacts/{appId}/public/data/{collectionName}
+      const q = collection(db, 'artifacts', appId, 'public', 'data', 'cards');
+      
+      // 使用 onSnapshot 進行即時監聽 (不帶 complex query 避免需要索引錯誤)
+      onSnapshot(q, (snapshot) => {
+        const cards = [];
+        snapshot.forEach((doc) => {
+          cards.push({ id: doc.id, ...doc.data() });
+        });
+        
+        // 在前端依照時間排序 (遵循 RULE 2 - 在記憶體中排序/篩選)
+        cards.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        
+        businessCards = cards;
+        renderCards(businessCards);
+        updateStatistics(businessCards.length);
+      }, (error) => {
+        console.error("Firestore 監聽失敗:", error);
+        showToast("雲端同步失敗，請確認網路連線。", "error");
+      });
+    }
+
+    // 離線狀態下的備份機制
+    function loadLocalCards() {
+      const local = localStorage.getItem(`cards_${appId}`);
+      if (local) {
+        businessCards = JSON.parse(local);
+        // 按時間排序
+        businessCards.sort((a, b) => b.createdAt - a.createdAt);
+      } else {
+        businessCards = [];
+      }
+      renderCards(businessCards);
+      updateStatistics(businessCards.length);
+    }
+
+    function saveLocalCards() {
+      localStorage.setItem(`cards_${appId}`, JSON.stringify(businessCards));
+      renderCards(businessCards);
+      updateStatistics(businessCards.length);
+    }
+
+    // 4. 新增或更新名片資料 (儲存端)
+    async function saveCardToDatabase(cardData) {
+      if (currentUser && db) {
+        // 雲端儲存
+        try {
+          if (editingCardId) {
+            // 更新舊有
+            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'cards', editingCardId);
+            await updateDoc(docRef, {
+              ...cardData,
+              updatedAt: Date.now()
+            });
+            showToast("名片資料已成功更新並同步到雲端！", "success");
+          } else {
+            // 新增名片
+            const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'cards');
+            await addDoc(colRef, {
+              ...cardData,
+              createdAt: Date.now(),
+              createdBy: currentUser.uid
+            });
+            showToast("成功建立新名片，並即時同步到雲端！", "success");
+          }
+        } catch (e) {
+          console.error("寫入雲端失敗:", e);
+          showToast("儲存到雲端時發生錯誤，改存於本機儲存空間。", "warning");
+          saveCardLocallyFallback(cardData);
+        }
+      } else {
+        // 本機離線儲存 fallback
+        saveCardLocallyFallback(cardData);
+      }
+    }
+
+    function saveCardLocallyFallback(cardData) {
+      if (editingCardId) {
+        const idx = businessCards.findIndex(c => c.id === editingCardId);
+        if (idx !== -1) {
+          businessCards[idx] = { ...businessCards[idx], ...cardData, updatedAt: Date.now() };
+        }
+      } else {
+        businessCards.push({
+          id: 'local_' + Date.now(),
+          ...cardData,
+          createdAt: Date.now()
+        });
+      }
+      saveLocalCards();
+      showToast("資料已儲存在此瀏覽器中 (離線模式)", "success");
+    }
+
+    // 刪除名片
+    async function deleteCard(id) {
+      if (currentUser && db && !id.startsWith('local_')) {
+        try {
+          const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'cards', id);
+          await deleteDoc(docRef);
+          showToast("名片已從雲端刪除！", "success");
+        } catch (e) {
+          showToast("雲端刪除失敗", "error");
+        }
+      } else {
+        businessCards = businessCards.filter(c => c.id !== id);
+        saveLocalCards();
+        showToast("名片已從本機刪除！", "success");
+      }
+    }
+
+    // 5. 圖片壓縮 (以優化手機網路傳輸與 Gemini 限制)
+    async function compressImage(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            const maxDim = 1200; // 最大解析度長寬
+
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            
+            // 壓縮成較小體積的 JPEG
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+            resolve(dataUrl);
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // 6. 呼叫 Gemini 2.5 Flash 進行多模態名片分析
+    async function recognizeBusinessCard(base64ImageWithHeader) {
+      const base64Data = base64ImageWithHeader.split(',')[1];
+      const mimeType = base64ImageWithHeader.split(',')[0].split(':')[1].split(';')[0];
+      
+      // 取得 API Key (優先序: 使用者設定 > 環境變數)
+      let customKey = localStorage.getItem('gemini_api_key') || '';
+      let activeKey = customKey || apiKeyPlaceholder;
+
+      if (!activeKey) {
+        throw new Error("請先設定 Gemini API Key。點選右上角齒輪設定以輸入金鑰。");
+      }
+
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${activeKey}`;
+      
+      const payload = {
+        contents: [{
+          parts: [
+            { text: "這是一張商務名片。請仔細辨識這張名片上的所有文字，並抽取出結構化資訊。請以繁體中文（如台灣常用語法，例如「行動電話」或「手機」、「電子郵件」、「職稱」等）作為預設語系來處理與填充。請直接以 JSON 格式回傳，格式必須完全符合以下 JSON 規格，若沒有某個欄位的資訊，請填寫空字串。禁止任何 markdown 包裹，僅回傳乾淨的 JSON 字串。\n\n{\n  \"name\": \"姓名\",\n  \"title\": \"職稱\",\n  \"company\": \"公司名稱\",\n  \"phone\": \"電話或手機\",\n  \"email\": \"電子郵件\",\n  \"website\": \"網址\",\n  \"address\": \"地址\",\n  \"notes\": \"其他備註（如統一編號、傳真等資訊）\"\n}" },
+            { inlineData: { mimeType: mimeType, data: base64Data } }
+          ]
+        }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              name: { type: "STRING" },
+              title: { type: "STRING" },
+              company: { type: "STRING" },
+              phone: { type: "STRING" },
+              email: { type: "STRING" },
+              website: { type: "STRING" },
+              address: { type: "STRING" },
+              notes: { type: "STRING" }
+            },
+            required: ["name"]
+          }
+        }
+      };
+
+      // 實作指數退避重試機制 (最多 5 次)
+      let delay = 1000;
+      for (let i = 0; i < 5; i++) {
+        try {
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            const errText = await response.text();
+            throw new Error(`API 回傳錯誤 (${response.status}): ${errText}`);
+          }
+
+          const result = await response.json();
+          const responseText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!responseText) {
+            throw new Error("無法從 AI 回傳中解析出文字。");
+          }
+
+          return JSON.parse(responseText.trim());
+        } catch (err) {
+          if (i === 4) throw err; // 最後一次重試失敗，丟出錯誤
+          await new Promise(res => setTimeout(res, delay));
+          delay *= 2; // 倍數延遲
+        }
+      }
+    }
+
+    // ✨ 額外新增功能：Gemini API 智慧商情秘書與寫信草稿
+    async function generateAIAssistantContent(card, purpose, tone, customContext) {
+      // 取得 API Key (優先序: 使用者設定 > 環境變數)
+      let customKey = localStorage.getItem('gemini_api_key') || '';
+      let activeKey = customKey || apiKeyPlaceholder;
+
+      if (!activeKey) {
+        throw new Error("請先設定 Gemini API Key。點選右上角設定以輸入金鑰。");
+      }
+
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${activeKey}`;
+
+      const prompt = `
+        你是一位極具商業智慧的秘書。請針對下方名片持有人的背景與我們特定的聯繫目的，提供全套商務攻勢。
+        請回傳結構化的 JSON，格式必須完全符合以下的 schema：
+        
+        {
+          "emailSubject": "針對該聯繫目的，優雅且高開信率的郵件主旨草稿",
+          "emailBody": "完整的郵件草稿內文。必須得體、客氣、符合設定的語氣。請在適當地方留白（例如寫：[您的姓名]、[您的電話] 等預留符號）方便複製使用。",
+          "icebreakers": [
+            "開場破冰話題或暖場切入建議 1 (例如推測該公司最近可能關注的產業趨勢，或共同對話切入點)",
+            "開場破冰話題或暖場切入建議 2"
+          ],
+          "collaborationIdeas": "具體的商務合作切入點與建議（字數在100~150字左右），針對其職稱和公司提出有建設性的提議。"
+        }
+
+        不要包含任何 markdown 標記（如 \`\`\`json），只要純 JSON 文字即可。
+
+        【名片聯絡人資訊】
+        姓名：${card.name}
+        職稱：${card.title || '無明確職稱'}
+        公司名稱：${card.company || '無明確公司名稱'}
+        備註事項：${card.notes || '無'}
+
+        【連繫設定】
+        聯繫目的：${purpose}
+        書信口吻：${tone}
+        額外自訂背景脈絡：${customContext || '無特別自訂背景'}
+      `;
+
+      const payload = {
+        contents: [{
+          parts: [{ text: prompt }]
+        }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              emailSubject: { type: "STRING" },
+              emailBody: { type: "STRING" },
+              icebreakers: {
+                type: "ARRAY",
+                items: { type: "STRING" }
+              },
+              collaborationIdeas: { type: "STRING" }
+            },
+            required: ["emailSubject", "emailBody", "icebreakers", "collaborationIdeas"]
+          }
+        }
+      };
+
+      // 實作指數退避重試機制 (最多 5 次)
+      let delay = 1000;
+      for (let i = 0; i < 5; i++) {
+        try {
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            const errText = await response.text();
+            throw new Error(`AI 秘書連線失敗 (${response.status})`);
+          }
+
+          const result = await response.json();
+          const responseText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!responseText) {
+            throw new Error("無法解析 AI 建議");
+          }
+
+          return JSON.parse(responseText.trim());
+        } catch (err) {
+          if (i === 4) throw err;
+          await new Promise(res => setTimeout(res, delay));
+          delay *= 2;
+        }
+      }
+    }
+
+    // 7. UI 更新與事件處理
+    document.addEventListener('DOMContentLoaded', () => {
+      // 初始化 Lucide 圖標
+      lucide.createIcons();
+
+      // UI 綁定
+      const cameraInput = document.getElementById('cameraInput');
+      const btnTriggerCamera = document.getElementById('btnTriggerCamera');
+      const btnFloatingCamera = document.getElementById('btnFloatingCamera');
+      const btnExportExcel = document.getElementById('btnExportExcel');
+      
+      const modalOCR = document.getElementById('modalOCR');
+      const btnCloseOCR = document.getElementById('btnCloseOCR');
+      const btnCancelOCR = document.getElementById('btnCancelOCR');
+      const btnSaveCard = document.getElementById('btnSaveCard');
+      
+      const imgPreview = document.getElementById('imgPreview');
+      const imgPlaceholder = document.getElementById('imgPlaceholder');
+      const ocrLoader = document.getElementById('ocrLoader');
+      const loaderTitle = document.getElementById('loaderTitle');
+      const loaderBar = document.getElementById('loaderBar');
+      const loaderDesc = document.getElementById('loaderDesc');
+
+      const btnSettings = document.getElementById('btnSettings');
+      const modalSettings = document.getElementById('modalSettings');
+      const btnCloseSettings = document.getElementById('btnCloseSettings');
+      const btnSaveSettings = document.getElementById('btnSaveSettings');
+      const inputApiKey = document.getElementById('inputApiKey');
+
+      const searchInput = document.getElementById('searchInput');
+
+      // AI 智慧助理相關 DOM
+      const modalAIAssistant = document.getElementById('modalAIAssistant');
+      const btnCloseAIAssistant = document.getElementById('btnCloseAIAssistant');
+      const btnGenerateAI = document.getElementById('btnGenerateAI');
+      
+      const aiSummaryName = document.getElementById('aiSummaryName');
+      const aiSummaryJob = document.getElementById('aiSummaryJob');
+      const aiSelectPurpose = document.getElementById('aiSelectPurpose');
+      const aiSelectTone = document.getElementById('aiSelectTone');
+      const aiTextContext = document.getElementById('aiTextContext');
+      
+      const tabBtnEmail = document.getElementById('tabBtnEmail');
+      const tabBtnInsights = document.getElementById('tabBtnInsights');
+      const tabContentEmail = document.getElementById('tabContentEmail');
+      const tabContentInsights = document.getElementById('tabContentInsights');
+      
+      const aiEmailSubject = document.getElementById('aiEmailSubject');
+      const aiEmailBody = document.getElementById('aiEmailBody');
+      const aiListIcebreakers = document.getElementById('aiListIcebreakers');
+      const aiTextCollab = document.getElementById('aiTextCollab');
+      const btnCopyEmail = document.getElementById('btnCopyEmail');
+      const aiLoader = document.getElementById('aiLoader');
+
+      // 載入使用者本機儲存的 API Key
+      if (localStorage.getItem('gemini_api_key')) {
+        inputApiKey.value = localStorage.getItem('gemini_api_key');
+      }
+
+      // 觸發相機與上傳事件
+      const handleCameraTrigger = () => {
+        cameraInput.click();
+      };
+      btnTriggerCamera.addEventListener('click', handleCameraTrigger);
+      btnFloatingCamera.addEventListener('click', handleCameraTrigger);
+
+      // 當使用者選擇了照片 / 拍了照片
+      cameraInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        editingCardId = null; // 這是全新新增
+        clearForm();
+        
+        // 顯示模態視窗與預覽
+        modalOCR.classList.remove('hidden');
+        imgPlaceholder.classList.add('hidden');
+        imgPreview.classList.remove('hidden');
+        
+        // 顯示載入動畫
+        ocrLoader.classList.remove('hidden');
+        btnSaveCard.disabled = true;
+        btnSaveCard.classList.add('opacity-50', 'cursor-not-allowed');
+
+        try {
+          // 步驟 1: 圖片壓縮
+          updateLoader(15, "正在壓縮圖片...", "降低網路傳輸體積與加快辨識速度...");
+          const base64Img = await compressImage(file);
+          currentImageBase64 = base64Img;
+          imgPreview.src = base64Img;
+
+          // 步驟 2: AI 分析中
+          updateLoader(50, "AI 多模態分析中...", "Gemini 正在讀取名片文字並萃取欄位...");
+          
+          const result = await recognizeBusinessCard(base64Img);
+          
+          // 步驟 3: 填充資料
+          updateLoader(100, "辨識完成！", "正在為您載入辨識後的欄位...");
+          fillForm(result);
+          
+          showToast("AI 名片辨識成功，請檢查資料正確性後儲存！", "success");
+        } catch (err) {
+          console.error(err);
+          showToast(err.message || "名片辨識失敗，請確認 API Key 是否設定正確。", "error");
+          updateLoader(0, "辨識發生錯誤", err.message || "請檢查您的網路與 API Key。");
+        } finally {
+          // 恢復按鈕可用性
+          ocrLoader.classList.add('hidden');
+          btnSaveCard.disabled = false;
+          btnSaveCard.classList.remove('opacity-50', 'cursor-not-allowed');
+          // 重設 Input 以便下次重複觸發同一檔案
+          cameraInput.value = '';
+        }
+      });
+
+      // 設定更新進度條方法
+      function updateLoader(percent, title, desc) {
+        loaderBar.style.width = `${percent}%`;
+        loaderTitle.textContent = title;
+        loaderDesc.textContent = desc;
+      }
+
+      // 表單資料填入
+      function fillForm(data) {
+        document.getElementById('formName').value = data.name || '';
+        document.getElementById('formTitle').value = data.title || '';
+        document.getElementById('formCompany').value = data.company || '';
+        document.getElementById('formPhone').value = data.phone || '';
+        document.getElementById('formEmail').value = data.email || '';
+        document.getElementById('formWebsite').value = data.website || '';
+        document.getElementById('formAddress').value = data.address || '';
+        document.getElementById('formNotes').value = data.notes || '';
+      }
+
+      function clearForm() {
+        document.getElementById('formName').value = '';
+        document.getElementById('formTitle').value = '';
+        document.getElementById('formCompany').value = '';
+        document.getElementById('formPhone').value = '';
+        document.getElementById('formEmail').value = '';
+        document.getElementById('formWebsite').value = '';
+        document.getElementById('formAddress').value = '';
+        document.getElementById('formNotes').value = '';
+        currentImageBase64 = null;
+      }
+
+      // 關閉 AI 辨識視窗
+      const closeOCRModal = () => {
+        modalOCR.classList.add('hidden');
+        clearForm();
+      };
+      btnCloseOCR.addEventListener('click', closeOCRModal);
+      btnCancelOCR.addEventListener('click', closeOCRModal);
+
+      // 儲存名片
+      btnSaveCard.addEventListener('click', async () => {
+        const name = document.getElementById('formName').value.trim();
+        if (!name) {
+          showToast("姓名為必填欄位！", "warning");
+          return;
+        }
+
+        const cardData = {
+          name: name,
+          title: document.getElementById('formTitle').value.trim(),
+          company: document.getElementById('formCompany').value.trim(),
+          phone: document.getElementById('formPhone').value.trim(),
+          email: document.getElementById('formEmail').value.trim(),
+          website: document.getElementById('formWebsite').value.trim(),
+          address: document.getElementById('formAddress').value.trim(),
+          notes: document.getElementById('formNotes').value.trim(),
+          photo: currentImageBase64 // 可供預覽的 Base64 縮圖
+        };
+
+        btnSaveCard.disabled = true;
+        btnSaveCard.classList.add('opacity-50');
+
+        await saveCardToDatabase(cardData);
+
+        btnSaveCard.disabled = false;
+        btnSaveCard.classList.remove('opacity-50');
+        closeOCRModal();
+      });
+
+      // 設定視窗開啟關閉
+      btnSettings.addEventListener('click', () => {
+        modalSettings.classList.remove('hidden');
+      });
+      btnCloseSettings.addEventListener('click', () => {
+        modalSettings.classList.add('hidden');
+      });
+      btnSaveSettings.addEventListener('click', () => {
+        const key = inputApiKey.value.trim();
+        if (key) {
+          localStorage.setItem('gemini_api_key', key);
+          showToast("Gemini API 金鑰已安全儲存！", "success");
+        } else {
+          localStorage.removeItem('gemini_api_key');
+          showToast("已清除自訂金鑰，將使用預設系統服務。", "info");
+        }
+        modalSettings.classList.add('hidden');
+      });
+
+      // ✨ AI 智慧助理視窗控制邏輯
+      btnCloseAIAssistant.addEventListener('click', () => {
+        modalAIAssistant.classList.add('hidden');
+      });
+
+      // 頁籤切換控制
+      tabBtnEmail.addEventListener('click', () => {
+        tabBtnEmail.className = "pb-2 px-4 border-b-2 border-teal-600 text-teal-600 focus:outline-none flex items-center space-x-1.5";
+        tabBtnInsights.className = "pb-2 px-4 border-b-2 border-transparent text-slate-500 hover:text-slate-800 focus:outline-none flex items-center space-x-1.5";
+        tabContentEmail.classList.remove('hidden');
+        tabContentInsights.classList.add('hidden');
+      });
+
+      tabBtnInsights.addEventListener('click', () => {
+        tabBtnInsights.className = "pb-2 px-4 border-b-2 border-teal-600 text-teal-600 focus:outline-none flex items-center space-x-1.5";
+        tabBtnEmail.className = "pb-2 px-4 border-b-2 border-transparent text-slate-500 hover:text-slate-800 focus:outline-none flex items-center space-x-1.5";
+        tabContentInsights.classList.remove('hidden');
+        tabContentEmail.classList.add('hidden');
+      });
+
+      // 複製郵件內文
+      btnCopyEmail.addEventListener('click', () => {
+        const subject = aiEmailSubject.textContent.replace('主旨：', '').trim();
+        const body = aiEmailBody.value;
+        if (!body || body.includes('等待生成')) {
+          showToast("尚無郵件內容可複製！", "warning");
+          return;
+        }
+
+        const fullMailText = `主旨：${subject}\n\n${body}`;
+
+        // 遵循 iframe 安全與相容複製規範
+        const tempTextArea = document.createElement("textarea");
+        tempTextArea.value = fullMailText;
+        tempTextArea.style.position = "absolute";
+        tempTextArea.style.left = "-9999px";
+        document.body.appendChild(tempTextArea);
+        tempTextArea.select();
+        
+        try {
+          document.execCommand('copy');
+          showToast("郵件草稿已成功複製到剪貼簿！", "success");
+        } catch (err) {
+          showToast("複製失敗，請手動全選複製。", "error");
+        }
+        document.body.removeChild(tempTextArea);
+      });
+
+      // ✨ 觸發 AI 生成商情與開發郵件
+      btnGenerateAI.addEventListener('click', async () => {
+        if (!selectedAICard) {
+          showToast("尚未選定名片對象", "error");
+          return;
+        }
+
+        const purpose = aiSelectPurpose.value;
+        const tone = aiSelectTone.value;
+        const context = aiTextContext.value.trim();
+
+        // UI 切換到載入狀態
+        tabContentEmail.classList.add('hidden');
+        tabContentInsights.classList.add('hidden');
+        aiLoader.classList.remove('hidden');
+        btnGenerateAI.disabled = true;
+        btnGenerateAI.classList.add('opacity-50', 'cursor-not-allowed');
+
+        try {
+          const aiResult = await generateAIAssistantContent(selectedAICard, purpose, tone, context);
+          
+          // 渲染結果
+          aiEmailSubject.textContent = `主旨：${aiResult.emailSubject}`;
+          aiEmailBody.value = aiResult.emailBody;
+          
+          // 破冰
+          aiListIcebreakers.innerHTML = '';
+          if (aiResult.icebreakers && aiResult.icebreakers.length > 0) {
+            aiResult.icebreakers.forEach(item => {
+              const li = document.createElement('li');
+              li.textContent = item;
+              aiListIcebreakers.appendChild(li);
+            });
+          } else {
+            aiListIcebreakers.innerHTML = '<li>無特定建議</li>';
+          }
+
+          // 合作切入
+          aiTextCollab.textContent = aiResult.collaborationIdeas || '無特定合作想法建議。';
+
+          showToast("AI 商情秘書分析生成成功！", "success");
+        } catch (err) {
+          console.error(err);
+          showToast(err.message || "AI 生成發生錯誤，請確認 API Key 是否有效。", "error");
+        } finally {
+          // 還原 UI 狀態
+          aiLoader.classList.add('hidden');
+          // 預設切回郵件頁籤
+          tabBtnEmail.click();
+          btnGenerateAI.disabled = false;
+          btnGenerateAI.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+      });
+
+      // 搜尋篩選機制
+      searchInput.addEventListener('input', (e) => {
+        const term = e.target.value.toLowerCase().trim();
+        const filtered = businessCards.filter(card => {
+          return (card.name || '').toLowerCase().includes(term) ||
+                 (card.company || '').toLowerCase().includes(term) ||
+                 (card.title || '').toLowerCase().includes(term) ||
+                 (card.phone || '').toLowerCase().includes(term) ||
+                 (card.email || '').toLowerCase().includes(term);
+        });
+        renderCards(filtered);
+      });
+
+      // 匯出 Excel 事件
+      btnExportExcel.addEventListener('click', () => {
+        if (businessCards.length === 0) {
+          showToast("目前沒有名片資料可以匯出！", "warning");
+          return;
+        }
+        
+        const formattedData = businessCards.map(item => ({
+          '姓名': item.name || '',
+          '職稱': item.title || '',
+          '公司名稱': item.company || '',
+          '連絡電話': item.phone || '',
+          '電子郵件': item.email || '',
+          '公司網址': item.website || '',
+          '通訊地址': item.address || '',
+          '備註 / 統編': item.notes || '',
+          '建檔時間': item.createdAt ? new Date(item.createdAt).toLocaleString() : ''
+        }));
+
+        const worksheet = XLSX.utils.json_to_sheet(formattedData);
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, "名片聯絡人");
+        
+        // 下載 Excel
+        const dateStr = new Date().toISOString().slice(0, 10);
+        XLSX.writeFile(workbook, `名片通訊錄_${dateStr}.xlsx`);
+        showToast("Excel 報表已成功下載！", "success");
+      });
+    });
+
+    // ✨ 啟動 AI 秘書功能
+    window.startAIAssistant = function(id) {
+      const card = businessCards.find(c => c.id === id);
+      if (!card) return;
+
+      selectedAICard = card;
+      
+      // 更新聯絡人摘要 UI
+      aiSummaryName.textContent = card.name;
+      aiSummaryJob.textContent = `${card.title || '無明確職稱'} | ${card.company || '無明確公司'}`;
+      
+      // 重設結果區
+      aiEmailSubject.textContent = "主旨：(等待生成)";
+      aiEmailBody.value = "請在左側配置聯繫目的、語氣及對話脈絡後，點選「智慧分析與生成草稿」按鈕。";
+      aiListIcebreakers.innerHTML = '<li class="text-slate-400 list-none pl-0">等待生成中...</li>';
+      aiTextCollab.textContent = "等待生成中...";
+      aiTextContext.value = card.notes ? `名片原備註：${card.notes}` : "";
+
+      // 開啟 Modal
+      const modalAIAssistant = document.getElementById('modalAIAssistant');
+      modalAIAssistant.classList.remove('hidden');
+      
+      // 預設切回郵件頁籤
+      document.getElementById('tabBtnEmail').click();
+    };
+
+    // 8. 渲染資料到 UI 表格與手機卡片
+    function renderCards(cards) {
+      const tableBody = document.getElementById('cardTableBody');
+      const mobileContainer = document.getElementById('cardMobileContainer');
+      
+      tableBody.innerHTML = '';
+      mobileContainer.innerHTML = '';
+
+      if (cards.length === 0) {
+        const noDataHtml = `
+          <div class="flex flex-col items-center justify-center py-12 text-slate-400">
+            <i data-lucide="package-open" class="w-12 h-12 mb-2 text-slate-300"></i>
+            <p>目前沒有名片資料</p>
+            <p class="text-xs text-slate-400 mt-1">請按下方的「拍照 / 掃描」按鈕新增一張吧！</p>
+          </div>
+        `;
+        tableBody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-400">${noDataHtml}</td></tr>`;
+        mobileContainer.innerHTML = noDataHtml;
+        lucide.createIcons();
+        return;
+      }
+
+      cards.forEach((card) => {
+        // 桌機表格列
+        const tr = document.createElement('tr');
+        tr.className = "hover:bg-slate-50 transition border-b border-slate-100";
+        tr.innerHTML = `
+          <td class="p-4">
+            <div class="flex items-center space-x-3">
+              <div class="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-teal-600 font-bold shrink-0 border border-slate-200">
+                ${card.photo ? `<img src="${card.photo}" class="w-10 h-10 rounded-full object-cover">` : (card.name ? card.name.charAt(0) : '?')}
+              </div>
+              <div>
+                <div class="font-bold text-slate-800 text-base">${escapeHtml(card.name)}</div>
+                <div class="text-xs text-slate-500">${escapeHtml(card.title || '無職稱')}</div>
+              </div>
+            </div>
+          </td>
+          <td class="p-4 text-slate-700 font-medium">${escapeHtml(card.company || '—')}</td>
+          <td class="p-4 text-slate-600 font-mono">${escapeHtml(card.phone || '—')}</td>
+          <td class="p-4">
+            <div class="text-slate-600 max-w-xs truncate">${escapeHtml(card.email || '—')}</div>
+            ${card.website ? `<a href="https://${card.website}" target="_blank" class="text-xs text-teal-600 hover:underline block truncate">${escapeHtml(card.website)}</a>` : ''}
+          </td>
+          <td class="p-4 text-slate-500 text-xs max-w-xs truncate" title="${escapeHtml(card.address)}">${escapeHtml(card.address || '—')}</td>
+          <td class="p-4 text-slate-500 text-xs max-w-xs truncate" title="${escapeHtml(card.notes)}">${escapeHtml(card.notes || '—')}</td>
+          <td class="p-4 text-center">
+            <div class="flex items-center justify-center space-x-1">
+              <!-- ✨ AI 智慧秘書按鈕 -->
+              <button class="p-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg transition" title="✨ AI 秘書輔助" onclick="startAIAssistant('${card.id}')">
+                <i data-lucide="sparkles" class="w-4 h-4 text-indigo-600"></i>
+              </button>
+              <button class="btn-edit-card p-1.5 hover:bg-teal-50 hover:text-teal-600 rounded-lg text-slate-400 transition" data-id="${card.id}">
+                <i data-lucide="edit-3" class="w-4 h-4"></i>
+              </button>
+              <button class="btn-delete-card p-1.5 hover:bg-rose-50 hover:text-rose-600 rounded-lg text-slate-400 transition" data-id="${card.id}">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </td>
+        `;
+        tableBody.appendChild(tr);
+
+        // 手機版卡片
+        const mobileCard = document.createElement('div');
+        mobileCard.className = "bg-white p-5 rounded-xl border border-slate-100 shadow-sm space-y-3 relative overflow-hidden";
+        mobileCard.innerHTML = `
+          <div class="flex items-start justify-between">
+            <div class="flex items-center space-x-3">
+              <div class="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-teal-600 font-bold shrink-0 border border-slate-200">
+                ${card.photo ? `<img src="${card.photo}" class="w-12 h-12 rounded-full object-cover">` : (card.name ? card.name.charAt(0) : '?')}
+              </div>
+              <div>
+                <h4 class="font-bold text-slate-800 text-lg">${escapeHtml(card.name)}</h4>
+                <p class="text-xs text-slate-500">${escapeHtml(card.title || '無職稱')} @ ${escapeHtml(card.company || '未填寫公司')}</p>
+              </div>
+            </div>
+            
+            <!-- 手機操作按鈕 -->
+            <div class="flex space-x-1">
+              <!-- ✨ AI 智慧秘書按鈕 -->
+              <button class="p-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg transition" title="✨ AI 智慧商務輔助" onclick="startAIAssistant('${card.id}')">
+                <i data-lucide="sparkles" class="w-4 h-4 text-indigo-600"></i>
+              </button>
+              <button class="btn-edit-card p-2 bg-slate-50 hover:bg-teal-50 hover:text-teal-600 rounded-lg text-slate-500 transition" data-id="${card.id}">
+                <i data-lucide="edit-3" class="w-4 h-4"></i>
+              </button>
+              <button class="btn-delete-card p-2 bg-slate-50 hover:bg-rose-50 hover:text-rose-600 rounded-lg text-slate-500 transition" data-id="${card.id}">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-1.5 pt-2 text-sm text-slate-600 border-t border-slate-50">
+            ${card.phone ? `<div class="flex items-center space-x-2"><i data-lucide="phone" class="w-4 h-4 text-slate-400"></i><span class="font-mono">${escapeHtml(card.phone)}</span></div>` : ''}
+            ${card.email ? `<div class="flex items-center space-x-2"><i data-lucide="mail" class="w-4 h-4 text-slate-400"></i><span class="truncate">${escapeHtml(card.email)}</span></div>` : ''}
+            ${card.address ? `<div class="flex items-center space-x-2"><i data-lucide="map-pin" class="w-4 h-4 text-slate-400"></i><span class="text-xs text-slate-500 truncate">${escapeHtml(card.address)}</span></div>` : ''}
+            ${card.notes ? `<div class="mt-1 bg-slate-50 p-2 rounded text-xs text-slate-500 italic"><span class="font-semibold not-italic text-slate-600">備註：</span>${escapeHtml(card.notes)}</div>` : ''}
+          </div>
+        `;
+        mobileContainer.appendChild(mobileCard);
+      });
+
+      // 重新整理 Lucide 圖擺
+      lucide.createIcons();
+
+      // 綁定編輯與刪除事件
+      document.querySelectorAll('.btn-edit-card').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const cardId = e.currentTarget.getAttribute('data-id');
+          openEditModal(cardId);
+        });
+      });
+
+      document.querySelectorAll('.btn-delete-card').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const cardId = e.currentTarget.getAttribute('data-id');
+          showDeleteConfirm(cardId);
+        });
+      });
+    }
+
+    // 9. 開啟編輯視窗
+    function openEditModal(id) {
+      const card = businessCards.find(c => c.id === id);
+      if (!card) return;
+
+      editingCardId = id;
+      fillForm(card);
+      
+      const modalOCR = document.getElementById('modalOCR');
+      const imgPreview = document.getElementById('imgPreview');
+      const imgPlaceholder = document.getElementById('imgPlaceholder');
+      const ocrLoader = document.getElementById('ocrLoader');
+
+      modalOCR.classList.remove('hidden');
+      ocrLoader.classList.add('hidden'); // 編輯時不顯示 OCR 進度
+      
+      if (card.photo) {
+        currentImageBase64 = card.photo;
+        imgPreview.src = card.photo;
+        imgPreview.classList.remove('hidden');
+        imgPlaceholder.classList.add('hidden');
+      } else {
+        imgPreview.classList.add('hidden');
+        imgPlaceholder.classList.remove('hidden');
+      }
+    }
+
+    // 更新統計數據
+    function updateStatistics(count) {
+      document.getElementById('statTotal').textContent = `${count} 張`;
+    }
+
+    // 10. 自訂的對話視窗與 Toast
+    function showToast(message, type = "info") {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      
+      let bg = "bg-slate-800 text-white";
+      let icon = "info";
+      
+      if (type === "success") {
+        bg = "bg-emerald-600 text-white shadow-emerald-100 shadow-md";
+        icon = "check-circle";
+      } else if (type === "error") {
+        bg = "bg-rose-600 text-white shadow-rose-100 shadow-md";
+        icon = "alert-circle";
+      } else if (type === "warning") {
+        bg = "bg-amber-500 text-slate-900 shadow-amber-100 shadow-md";
+        icon = "alert-triangle";
+      }
+
+      toast.className = `${bg} px-4 py-3 rounded-xl flex items-center space-x-2 text-sm font-semibold pointer-events-auto shadow-lg animate-in slide-in-from-bottom duration-300`;
+      toast.innerHTML = `
+        <i data-lucide="${icon}" class="w-4 h-4 shrink-0"></i>
+        <span>${message}</span>
+      `;
+      
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      // 4 秒後自動消失
+      setTimeout(() => {
+        toast.classList.add('animate-out', 'fade-out', 'slide-out-to-bottom', 'duration-300');
+        setTimeout(() => toast.remove(), 300);
+      }, 4000);
+    }
+
+    // 自訂刪除確認視窗 (無 alert/confirm)
+    function showDeleteConfirm(id) {
+      const card = businessCards.find(c => c.id === id);
+      if (!card) return;
+
+      const overlay = document.createElement('div');
+      overlay.className = "fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4";
+      overlay.innerHTML = `
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
+          <div class="flex items-center space-x-3 text-rose-600 mb-4">
+            <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+            <h3 class="font-bold text-lg text-slate-800">確定刪除名片嗎？</h3>
+          </div>
+          <p class="text-sm text-slate-500 leading-relaxed mb-6">
+            您即將刪除 <strong class="text-slate-800">${escapeHtml(card.name)}</strong> (${escapeHtml(card.company || '未命名公司')}) 的資料。此操作無法復原。
+          </p>
+          <div class="flex justify-end space-x-2">
+            <button id="btnConfirmDeleteCancel" class="px-4 py-2 border border-slate-200 rounded-xl hover:bg-slate-100 text-slate-600 transition text-sm font-semibold">
+              取消
+            </button>
+            <button id="btnConfirmDeleteOk" class="bg-rose-600 hover:bg-rose-700 text-white px-5 py-2 rounded-xl transition text-sm font-semibold">
+              確認刪除
+            </button>
+          </div>
+        </div>
+      `;
+      
+      document.body.appendChild(overlay);
+      lucide.createIcons();
+
+      document.getElementById('btnConfirmDeleteCancel').onclick = () => overlay.remove();
+      document.getElementById('btnConfirmDeleteOk').onclick = async () => {
+        overlay.remove();
+        await deleteCard(id);
+      };
+    }
+
+    // HTML 安全防範處理
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+  </script>
+</body>
+</html>
